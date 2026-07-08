@@ -16,18 +16,26 @@ struct CopyNinjaApp: App {
         }
         .commands {
             CommandGroup(after: .appInfo) {
-                Button("Show copyNinja") {
+                Button(appState.t(.showCopyNinja)) {
                     appState.showMainWindow()
                 }
                 .keyboardShortcut("v", modifiers: [.command, .option])
             }
 
-            CommandMenu("Clipboard") {
-                Button(appState.isMonitoring ? "Pause Monitoring" : "Resume Monitoring") {
+            CommandMenu(appState.t(.clipboard)) {
+                Button(appState.t(.copySelectedClip)) {
+                    appState.copySelectedClip()
+                }
+                .keyboardShortcut("c", modifiers: .command)
+                .disabled(appState.selectedClip == nil)
+
+                Divider()
+
+                Button(appState.isMonitoring ? appState.t(.pauseMonitoring) : appState.t(.resumeMonitoring)) {
                     appState.toggleMonitoring()
                 }
 
-                Button("Clear History") {
+                Button(appState.t(.clearHistory)) {
                     appState.clearHistory()
                 }
                 .disabled(appState.clips.isEmpty)

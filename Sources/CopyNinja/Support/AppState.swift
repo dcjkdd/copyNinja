@@ -7,8 +7,15 @@ final class AppState: ObservableObject {
 
     @Published private(set) var clips: [ClipItem] = []
     @Published var searchText = ""
+    @Published var selectedClipID: ClipItem.ID?
     @Published var isMonitoring = true
-    @Published var statusMessage = "Ready"
+    @Published var language: AppLanguage {
+        didSet {
+            UserDefaults.standard.set(language.rawValue, forKey: Defaults.language)
+            statusMessage = t(.ready)
+        }
+    }
+    @Published var statusMessage: String
     @Published var maxItems: Int {
         didSet {
             UserDefaults.standard.set(maxItems, forKey: Defaults.maxItems)
@@ -35,11 +42,24 @@ final class AppState: ObservableObject {
         }
     }
 
+    var selectedClip: ClipItem? {
+        guard let selectedClipID,
+              let clip = clips.first(where: { $0.id == selectedClipID }) else {
+            return filteredClips.first
+        }
+
+        return filteredClips.contains(where: { $0.id == clip.id }) ? clip : filteredClips.first
+    }
+
     private init(store: ClipStore = FileClipStore()) {
         self.store = store
 
         let storedMaxItems = UserDefaults.standard.integer(forKey: Defaults.maxItems)
         maxItems = storedMaxItems == 0 ? 500 : storedMaxItems
+        let storedLanguage = UserDefaults.standard.string(forKey: Defaults.language)
+        let initialLanguage = storedLanguage.flatMap(AppLanguage.init(rawValue:)) ?? .system
+        language = initialLanguage
+        statusMessage = L10n.text(.ready, language: initialLanguage)
 
         monitor = ClipboardMonitor { snapshot in
             Task { @MainActor in
@@ -67,10 +87,10 @@ final class AppState: ObservableObject {
 
         if isMonitoring {
             monitor.start()
-            statusMessage = "Clipboard monitoring resumed"
+            statusMessage = t(.clipboardMonitoringResumed)
         } else {
             monitor.stop()
-            statusMessage = "Clipboard monitoring paused"
+            statusMessage = t(.clipboardMonitoringPaused)
         }
     }
 
@@ -87,13 +107,22 @@ final class AppState: ObservableObject {
         clips.insert(clip, at: 0)
         trimHistory()
         save()
-        statusMessage = "Captured \(clip.kind.label.lowercased()) clip"
+        statusMessage = clip.kind == .image ? t(.capturedImageClip) : t(.capturedTextClip)
     }
 
     func copyToPasteboard(_ item: ClipItem) {
         writeToPasteboard(item)
         markUsed(item)
-        statusMessage = "Copied to pasteboard"
+        statusMessage = t(.copiedToPasteboard)
+    }
+
+    func copySelectedClip() {
+        guard let selectedClip else {
+            statusMessage = t(.noClipSelected)
+            return
+        }
+
+        copyToPasteboard(selectedClip)
     }
 
     func paste(_ item: ClipItem) {
@@ -106,8 +135,8 @@ final class AppState: ObservableObject {
         }
 
         statusMessage = AXIsProcessTrusted()
-            ? "Pasted clip"
-            : "Copied clip. Enable Accessibility permission for automatic paste."
+            ? t(.pastedClip)
+            : t(.copiedClipAccessibilityRequired)
     }
 
     func toggleFavorite(_ item: ClipItem) {
@@ -121,18 +150,43 @@ final class AppState: ObservableObject {
 
     func delete(_ item: ClipItem) {
         clips.removeAll { $0.id == item.id }
+        selectFallbackClipIfNeeded()
         save()
-        statusMessage = "Deleted clip"
+        statusMessage = t(.deletedClip)
     }
 
     func clearHistory() {
         clips.removeAll { !$0.isFavorite }
+        selectFallbackClipIfNeeded()
         save()
-        statusMessage = "Cleared non-favorite clips"
+        statusMessage = t(.clearNonFavoriteClips)
+    }
+
+    func selectFallbackClipIfNeeded() {
+        if selectedClipID == nil || !filteredClips.contains(where: { $0.id == selectedClipID }) {
+            selectedClipID = filteredClips.first?.id
+        }
     }
 
     func requestAccessibilityPermission() {
         PastePerformer.requestAccessibilityPermission()
+    }
+
+    func t(_ key: L10nKey, _ args: CVarArg...) -> String {
+        L10n.text(key, language: language, arguments: args)
+    }
+
+    func label(for kind: ClipKind) -> String {
+        switch kind {
+        case .text:
+            t(.text)
+        case .image:
+            t(.image)
+        }
+    }
+
+    func displayTitle(for item: ClipItem) -> String {
+        item.kind == .image && item.title == "Image clip" ? t(.imageClip) : item.title
     }
 
     func showMainWindow() {
@@ -159,7 +213,7 @@ final class AppState: ObservableObject {
             clips = try store.load()
         } catch {
             clips = []
-            statusMessage = "Could not load history: \(error.localizedDescription)"
+            statusMessage = t(.loadHistoryFailed, error.localizedDescription)
         }
     }
 
@@ -167,7 +221,7 @@ final class AppState: ObservableObject {
         do {
             try store.save(clips)
         } catch {
-            statusMessage = "Could not save history: \(error.localizedDescription)"
+            statusMessage = t(.saveHistoryFailed, error.localizedDescription)
         }
     }
 
@@ -222,7 +276,7 @@ final class AppState: ObservableObject {
         clips[duplicateIndex].createdAt = Date()
         let duplicate = clips.remove(at: duplicateIndex)
         clips.insert(duplicate, at: 0)
-        statusMessage = "Moved existing clip to top"
+        statusMessage = t(.movedExistingClipToTop)
         return true
     }
 
@@ -242,6 +296,7 @@ final class AppState: ObservableObject {
 
 private enum Defaults {
     static let maxItems = "copyNinja.maxItems"
+    static let language = "copyNinja.language"
 }
 
 private final class MainWindowCloseDelegate: NSObject, NSWindowDelegate {

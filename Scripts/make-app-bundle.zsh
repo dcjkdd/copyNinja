@@ -6,12 +6,16 @@ APP_NAME="copyNinja"
 BUNDLE_DIR="$ROOT_DIR/.build/debug/$APP_NAME.app"
 CONTENTS_DIR="$BUNDLE_DIR/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
+DIST_DIR="$ROOT_DIR/.build/dist"
+ZIP_PATH="$DIST_DIR/$APP_NAME.zip"
 
 cd "$ROOT_DIR"
 swift build
 
 rm -rf "$BUNDLE_DIR"
+rm -f "$ZIP_PATH"
 mkdir -p "$MACOS_DIR"
+mkdir -p "$DIST_DIR"
 cp "$ROOT_DIR/.build/debug/CopyNinja" "$MACOS_DIR/$APP_NAME"
 
 cat > "$CONTENTS_DIR/Info.plist" <<PLIST
@@ -42,4 +46,9 @@ cat > "$CONTENTS_DIR/Info.plist" <<PLIST
 </plist>
 PLIST
 
-echo "$BUNDLE_DIR"
+/usr/bin/codesign --force --deep --sign - "$BUNDLE_DIR"
+/usr/bin/codesign --verify --deep --strict "$BUNDLE_DIR"
+/usr/bin/ditto -c -k --keepParent "$BUNDLE_DIR" "$ZIP_PATH"
+
+echo "App: $BUNDLE_DIR"
+echo "Zip: $ZIP_PATH"

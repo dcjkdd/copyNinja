@@ -3,16 +3,6 @@ import SwiftUI
 struct ContentView: View {
     @EnvironmentObject private var appState: AppState
     @FocusState private var isSearchFocused: Bool
-    @State private var selectedClipID: ClipItem.ID?
-
-    private var selectedClip: ClipItem? {
-        guard let selectedClipID else {
-            return appState.filteredClips.first
-        }
-
-        return appState.clips.first { $0.id == selectedClipID }
-            ?? appState.filteredClips.first
-    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -26,13 +16,13 @@ struct ContentView: View {
                         .focused($isSearchFocused)
                         .padding(12)
 
-                    ClipListView(selectedClipID: $selectedClipID)
+                    ClipListView(selectedClipID: $appState.selectedClipID)
                 }
                 .frame(minWidth: 330, idealWidth: 380, maxWidth: 460)
 
                 Divider()
 
-                DetailView(item: selectedClip)
+                DetailView(item: appState.selectedClip)
                     .frame(minWidth: 360)
             }
 
@@ -46,11 +36,10 @@ struct ContentView: View {
         })
         .onAppear {
             isSearchFocused = true
+            appState.selectFallbackClipIfNeeded()
         }
         .onChange(of: appState.filteredClips) { clips in
-            if selectedClipID == nil || !clips.contains(where: { $0.id == selectedClipID }) {
-                selectedClipID = clips.first?.id
-            }
+            appState.selectFallbackClipIfNeeded()
         }
     }
 }
@@ -90,7 +79,7 @@ private struct HeaderView: View {
                 Text("copyNinja")
                     .font(.headline)
 
-                Text(appState.isMonitoring ? "Monitoring clipboard" : "Monitoring paused")
+                Text(appState.isMonitoring ? appState.t(.monitoringClipboard) : appState.t(.monitoringPaused))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -103,7 +92,7 @@ private struct HeaderView: View {
                 Image(systemName: appState.isMonitoring ? "pause.fill" : "play.fill")
                     .frame(width: 20, height: 20)
             }
-            .help(appState.isMonitoring ? "Pause monitoring" : "Resume monitoring")
+            .help(appState.isMonitoring ? appState.t(.togglePauseMonitoring) : appState.t(.toggleResumeMonitoring))
 
             Button {
                 appState.clearHistory()
@@ -111,7 +100,7 @@ private struct HeaderView: View {
                 Image(systemName: "trash")
                     .frame(width: 20, height: 20)
             }
-            .help("Clear non-favorite clips")
+            .help(appState.t(.clearNonFavoriteClips))
             .disabled(appState.clips.isEmpty)
         }
         .buttonStyle(.borderless)
@@ -121,6 +110,7 @@ private struct HeaderView: View {
 }
 
 private struct SearchField: View {
+    @EnvironmentObject private var appState: AppState
     @Binding var text: String
 
     var body: some View {
@@ -128,7 +118,7 @@ private struct SearchField: View {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
 
-            TextField("Search history", text: $text)
+            TextField(appState.t(.searchHistory), text: $text)
                 .textFieldStyle(.plain)
 
             if !text.isEmpty {
@@ -139,7 +129,7 @@ private struct SearchField: View {
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
-                .help("Clear search")
+                .help(appState.t(.clearSearch))
             }
         }
         .padding(.horizontal, 10)
@@ -157,21 +147,21 @@ private struct ClipListView: View {
             ClipRowView(item: item)
                 .tag(item.id)
                 .contextMenu {
-                    Button("Paste") {
+                    Button(appState.t(.paste)) {
                         appState.paste(item)
                     }
 
-                    Button("Copy") {
+                    Button(appState.t(.copy)) {
                         appState.copyToPasteboard(item)
                     }
 
-                    Button(item.isFavorite ? "Remove Favorite" : "Favorite") {
+                    Button(item.isFavorite ? appState.t(.removeFavorite) : appState.t(.favorite)) {
                         appState.toggleFavorite(item)
                     }
 
                     Divider()
 
-                    Button("Delete", role: .destructive) {
+                    Button(appState.t(.delete), role: .destructive) {
                         appState.delete(item)
                     }
                 }
@@ -196,7 +186,7 @@ private struct ClipRowView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text(item.title)
+                    Text(appState.displayTitle(for: item))
                         .font(.subheadline.weight(.medium))
                         .lineLimit(1)
 
@@ -221,9 +211,13 @@ private struct ClipRowView: View {
                 Image(systemName: "arrow.turn.down.left")
             }
             .buttonStyle(.plain)
-            .help("Paste")
+            .help(appState.t(.paste))
         }
         .padding(.vertical, 4)
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) {
+            appState.copyToPasteboard(item)
+        }
     }
 }
 
@@ -235,7 +229,7 @@ private struct DetailView: View {
         VStack(alignment: .leading, spacing: 0) {
             if let item {
                 HStack(spacing: 8) {
-                    Label(item.kind.label, systemImage: item.kind.systemImage)
+                    Label(appState.label(for: item.kind), systemImage: item.kind.systemImage)
                         .font(.headline)
 
                     Spacer()
@@ -246,7 +240,7 @@ private struct DetailView: View {
                         Image(systemName: item.isFavorite ? "star.fill" : "star")
                             .frame(width: 20, height: 20)
                     }
-                    .help(item.isFavorite ? "Remove favorite" : "Favorite")
+                    .help(item.isFavorite ? appState.t(.removeFavorite) : appState.t(.favorite))
 
                     Button {
                         appState.copyToPasteboard(item)
@@ -254,7 +248,7 @@ private struct DetailView: View {
                         Image(systemName: "doc.on.doc")
                             .frame(width: 20, height: 20)
                     }
-                    .help("Copy")
+                    .help(appState.t(.copy))
 
                     Button {
                         appState.paste(item)
@@ -262,7 +256,7 @@ private struct DetailView: View {
                         Image(systemName: "arrow.turn.down.left")
                             .frame(width: 20, height: 20)
                     }
-                    .help("Paste")
+                    .help(appState.t(.paste))
 
                     Button(role: .destructive) {
                         appState.delete(item)
@@ -270,7 +264,7 @@ private struct DetailView: View {
                         Image(systemName: "trash")
                             .frame(width: 20, height: 20)
                     }
-                    .help("Delete")
+                    .help(appState.t(.delete))
                 }
                 .buttonStyle(.borderless)
                 .padding(14)
@@ -295,6 +289,7 @@ private struct DetailView: View {
 }
 
 private struct ClipPreviewView: View {
+    @EnvironmentObject private var appState: AppState
     let item: ClipItem
 
     var body: some View {
@@ -315,7 +310,7 @@ private struct ClipPreviewView: View {
                     .scaledToFit()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                Text("Image preview unavailable")
+                Text(appState.t(.imagePreviewUnavailable))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -366,16 +361,18 @@ private struct ClipMetadataView: View {
 }
 
 private struct EmptyStateView: View {
+    @EnvironmentObject private var appState: AppState
+
     var body: some View {
         VStack(spacing: 8) {
             Image(systemName: "doc.on.clipboard")
                 .font(.system(size: 30))
                 .foregroundStyle(.secondary)
 
-            Text("No clips yet")
+            Text(appState.t(.noClipsYet))
                 .font(.headline)
 
-            Text("Copy text or an image while copyNinja is running.")
+            Text(appState.t(.copyWhileRunning))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -389,8 +386,8 @@ private struct FooterView: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Text("\(appState.clips.count) clips")
-            Text("Option-Command-V opens copyNinja")
+            Text(appState.t(.clipCount, appState.clips.count))
+            Text(appState.t(.shortcutHint))
             Spacer()
             Text(appState.statusMessage)
         }

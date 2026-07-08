@@ -4,42 +4,42 @@ struct MenuBarContentView: View {
     @EnvironmentObject private var appState: AppState
 
     var body: some View {
-        Button("Show copyNinja") {
+        Button(appState.t(.showCopyNinja)) {
             appState.showMainWindow()
         }
         .keyboardShortcut("v", modifiers: [.command, .option])
 
-        Button(appState.isMonitoring ? "Pause Monitoring" : "Resume Monitoring") {
+        Button(appState.isMonitoring ? appState.t(.pauseMonitoring) : appState.t(.resumeMonitoring)) {
             appState.toggleMonitoring()
         }
 
         Divider()
 
         if appState.clips.isEmpty {
-            Text("No clips yet")
+            Text(appState.t(.noClipsYet))
         } else {
             ForEach(appState.clips.prefix(6)) { item in
                 Button {
                     appState.paste(item)
                 } label: {
-                    Label(item.title, systemImage: item.kind.systemImage)
+                    Label(appState.displayTitle(for: item), systemImage: item.kind.systemImage)
                 }
             }
 
             Divider()
 
-            Button("Clear Non-Favorites") {
+            Button(appState.t(.clearNonFavorites)) {
                 appState.clearHistory()
             }
         }
 
         Divider()
 
-        Button("Accessibility Permission...") {
+        Button(appState.t(.accessibilityPermission)) {
             appState.requestAccessibilityPermission()
         }
 
-        Button("Quit copyNinja") {
+        Button(appState.t(.quitCopyNinja)) {
             NSApp.terminate(nil)
         }
     }

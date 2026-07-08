@@ -19,13 +19,20 @@ swift run CopyNinja
 The app is currently a Swift Package-based macOS prototype. A full Xcode project
 and distributable `.app` bundle can be added once Xcode is installed.
 
-To create a simple local `.app` bundle:
+To create a local ad-hoc signed `.app` bundle and zip it for sharing:
 
 ```sh
 Scripts/make-app-bundle.zsh
 ```
 
-The script writes `.build/debug/copyNinja.app`.
+The script writes:
+
+- `.build/debug/copyNinja.app`
+- `.build/dist/copyNinja.zip`
+
+The zip is suitable for small private testing. Friends may still need to
+right-click the app and choose Open the first time because ad-hoc signing is not
+the same as Apple Developer ID notarization.
 
 ## Notes
 

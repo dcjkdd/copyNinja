@@ -5,24 +5,35 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("History") {
+            Section(appState.t(.language)) {
+                Picker(appState.t(.language), selection: $appState.language) {
+                    ForEach(AppLanguage.allCases) { language in
+                        Text(language.displayName)
+                            .tag(language)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+
+            Section(appState.t(.history)) {
                 Stepper(value: $appState.maxItems, in: 50...5000, step: 50) {
-                    Text("Keep up to \(appState.maxItems) non-favorite clips")
+                    Text(appState.t(.keepUpToClips, appState.maxItems))
                 }
             }
 
-            Section("Paste") {
+            Section(appState.t(.paste)) {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Accessibility permission")
-                        Text("Required for automatic paste into the previous app.")
+                        Text(appState.t(.accessibilityPrompt))
+                        Text(appState.t(.requiredForAutomaticPaste))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
 
                     Spacer()
 
-                    Button("Open Prompt") {
+                    Button(appState.t(.openPrompt)) {
                         appState.requestAccessibilityPermission()
                     }
                 }
