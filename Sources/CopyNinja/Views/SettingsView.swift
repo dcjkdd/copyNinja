@@ -22,6 +22,20 @@ struct SettingsView: View {
                 }
             }
 
+            Section(appState.t(.retention)) {
+                Stepper(value: $appState.maxAgeDays, in: 1...365, step: 1) {
+                    Text(appState.t(.deleteClipsOlderThanDays, appState.maxAgeDays))
+                }
+
+                Stepper(value: $appState.maxTotalSizeMB, in: 50...5120, step: 50) {
+                    Text(appState.t(.storageLimit, appState.formattedStorageLimit()))
+                }
+
+                Text(appState.t(.favoritesAreKept))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section(appState.t(.paste)) {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {

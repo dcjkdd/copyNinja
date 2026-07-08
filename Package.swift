@@ -13,7 +13,10 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "CopyNinja",
-            path: "Sources/CopyNinja"
+            path: "Sources/CopyNinja",
+            linkerSettings: [
+                .linkedLibrary("sqlite3")
+            ]
         )
     ]
 )

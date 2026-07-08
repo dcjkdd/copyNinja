@@ -10,6 +10,24 @@ The first milestone focuses on a local-first workflow:
 - Copy or paste a selected history item back into the active app.
 - Favorite, delete, and clear clip history.
 
+## Storage
+
+copyNinja stores clipboard history in a local SQLite database:
+
+```text
+~/Library/Application Support/copyNinja/clips.sqlite3
+```
+
+Default retention settings:
+
+- Keep up to 500 non-favorite clips.
+- Delete non-favorite clips older than 5 days.
+- Keep non-favorite storage under 500 MB.
+- Favorite clips are kept during automatic cleanup.
+
+Older JSON history from early prototypes is migrated automatically on first
+launch.
+
 ## Run
 
 ```sh

@@ -19,8 +19,19 @@ final class AppState: ObservableObject {
     @Published var maxItems: Int {
         didSet {
             UserDefaults.standard.set(maxItems, forKey: Defaults.maxItems)
-            trimHistory()
-            save()
+            applyRetentionAndSave()
+        }
+    }
+    @Published var maxAgeDays: Int {
+        didSet {
+            UserDefaults.standard.set(maxAgeDays, forKey: Defaults.maxAgeDays)
+            applyRetentionAndSave()
+        }
+    }
+    @Published var maxTotalSizeMB: Int {
+        didSet {
+            UserDefaults.standard.set(maxTotalSizeMB, forKey: Defaults.maxTotalSizeMB)
+            applyRetentionAndSave()
         }
     }
 
@@ -51,11 +62,15 @@ final class AppState: ObservableObject {
         return filteredClips.contains(where: { $0.id == clip.id }) ? clip : filteredClips.first
     }
 
-    private init(store: ClipStore = FileClipStore()) {
+    private init(store: ClipStore = SQLiteClipStore()) {
         self.store = store
 
         let storedMaxItems = UserDefaults.standard.integer(forKey: Defaults.maxItems)
         maxItems = storedMaxItems == 0 ? 500 : storedMaxItems
+        let storedMaxAgeDays = UserDefaults.standard.integer(forKey: Defaults.maxAgeDays)
+        maxAgeDays = storedMaxAgeDays == 0 ? 5 : storedMaxAgeDays
+        let storedMaxTotalSizeMB = UserDefaults.standard.integer(forKey: Defaults.maxTotalSizeMB)
+        maxTotalSizeMB = storedMaxTotalSizeMB == 0 ? 500 : storedMaxTotalSizeMB
         let storedLanguage = UserDefaults.standard.string(forKey: Defaults.language)
         let initialLanguage = storedLanguage.flatMap(AppLanguage.init(rawValue:)) ?? .system
         language = initialLanguage
@@ -100,12 +115,13 @@ final class AppState: ObservableObject {
         }
 
         if moveDuplicateToTop(clip) {
+            applyRetentionPolicy()
             save()
             return
         }
 
         clips.insert(clip, at: 0)
-        trimHistory()
+        applyRetentionPolicy()
         save()
         statusMessage = clip.kind == .image ? t(.capturedImageClip) : t(.capturedTextClip)
     }
@@ -189,6 +205,10 @@ final class AppState: ObservableObject {
         item.kind == .image && item.title == "Image clip" ? t(.imageClip) : item.title
     }
 
+    func formattedStorageLimit() -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(maxTotalSizeMB) * 1024 * 1024, countStyle: .file)
+    }
+
     func showMainWindow() {
         NSApp.activate(ignoringOtherApps: true)
 
@@ -211,6 +231,9 @@ final class AppState: ObservableObject {
     private func load() {
         do {
             clips = try store.load()
+            if applyRetentionPolicy() {
+                save()
+            }
         } catch {
             clips = []
             statusMessage = t(.loadHistoryFailed, error.localizedDescription)
@@ -280,10 +303,23 @@ final class AppState: ObservableObject {
         return true
     }
 
-    private func trimHistory() {
+    private func applyRetentionAndSave() {
+        applyRetentionPolicy()
+        save()
+    }
+
+    @discardableResult
+    private func applyRetentionPolicy() -> Bool {
+        let originalIDs = clips.map(\.id)
+        let cutoff = Calendar.current.date(byAdding: .day, value: -maxAgeDays, to: Date()) ?? .distantPast
+
+        var retained = clips.filter { item in
+            item.isFavorite || item.createdAt >= cutoff
+        }
+
         var regularCount = 0
 
-        clips = clips.filter { item in
+        retained = retained.filter { item in
             guard !item.isFavorite else {
                 return true
             }
@@ -291,11 +327,39 @@ final class AppState: ObservableObject {
             regularCount += 1
             return regularCount <= maxItems
         }
+
+        let maxTotalBytes = maxTotalSizeMB * 1024 * 1024
+        var currentBytes = retained.reduce(0) { $0 + $1.storageBytes }
+
+        if currentBytes > maxTotalBytes {
+            var removalIDs = Set<ClipItem.ID>()
+            let cleanupCandidates = retained
+                .filter { !$0.isFavorite }
+                .sorted { $0.createdAt < $1.createdAt }
+
+            for item in cleanupCandidates where currentBytes > maxTotalBytes {
+                removalIDs.insert(item.id)
+                currentBytes -= item.storageBytes
+            }
+
+            retained.removeAll { removalIDs.contains($0.id) }
+        }
+
+        let changed = originalIDs != retained.map(\.id)
+
+        if changed {
+            clips = retained
+            selectFallbackClipIfNeeded()
+        }
+
+        return changed
     }
 }
 
 private enum Defaults {
     static let maxItems = "copyNinja.maxItems"
+    static let maxAgeDays = "copyNinja.maxAgeDays"
+    static let maxTotalSizeMB = "copyNinja.maxTotalSizeMB"
     static let language = "copyNinja.language"
 }
 

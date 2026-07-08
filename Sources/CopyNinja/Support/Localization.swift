@@ -40,7 +40,9 @@ enum L10nKey: String {
     case copyWhileRunning
     case delete
     case deletedClip
+    case deleteClipsOlderThanDays
     case favorite
+    case favoritesAreKept
     case history
     case image
     case imageClip
@@ -56,10 +58,12 @@ enum L10nKey: String {
     case paste
     case pastedClip
     case pauseMonitoring
+    case retention
     case removeFavorite
     case requiredForAutomaticPaste
     case resumeMonitoring
     case searchHistory
+    case storageLimit
     case showCopyNinja
     case text
     case togglePauseMonitoring
@@ -135,7 +139,9 @@ enum L10n {
         .copyWhileRunning: "Copy text or an image while copyNinja is running.",
         .delete: "Delete",
         .deletedClip: "Deleted clip",
+        .deleteClipsOlderThanDays: "Delete clips older than %d days",
         .favorite: "Favorite",
+        .favoritesAreKept: "Favorite clips are kept during automatic cleanup.",
         .history: "History",
         .image: "Image",
         .imageClip: "Image clip",
@@ -151,10 +157,12 @@ enum L10n {
         .paste: "Paste",
         .pastedClip: "Pasted clip",
         .pauseMonitoring: "Pause Monitoring",
+        .retention: "Retention",
         .removeFavorite: "Remove Favorite",
         .requiredForAutomaticPaste: "Required for automatic paste into the previous app.",
         .resumeMonitoring: "Resume Monitoring",
         .searchHistory: "Search history",
+        .storageLimit: "Keep storage under %@",
         .shortcutHint: "Option-Command-V opens copyNinja",
         .showCopyNinja: "Show copyNinja",
         .text: "Text",
@@ -187,7 +195,9 @@ enum L10n {
         .copyWhileRunning: "copyNinja 运行时，复制文本或图片后会自动记录。",
         .delete: "删除",
         .deletedClip: "已删除剪贴内容",
+        .deleteClipsOlderThanDays: "删除超过 %d 天的剪贴内容",
         .favorite: "收藏",
+        .favoritesAreKept: "自动清理会保留收藏内容。",
         .history: "历史",
         .image: "图片",
         .imageClip: "图片剪贴内容",
@@ -203,10 +213,12 @@ enum L10n {
         .paste: "粘贴",
         .pastedClip: "已粘贴剪贴内容",
         .pauseMonitoring: "暂停监听",
+        .retention: "保留策略",
         .removeFavorite: "取消收藏",
         .requiredForAutomaticPaste: "自动粘贴到上一个 App 需要开启此权限。",
         .resumeMonitoring: "继续监听",
         .searchHistory: "搜索历史",
+        .storageLimit: "存储占用低于 %@",
         .shortcutHint: "Option-Command-V 打开 copyNinja",
         .showCopyNinja: "显示 copyNinja",
         .text: "文本",

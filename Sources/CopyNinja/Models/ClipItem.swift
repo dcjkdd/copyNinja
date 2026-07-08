@@ -67,6 +67,13 @@ struct ClipItem: Identifiable, Codable, Hashable {
             .joined(separator: " ")
     }
 
+    var storageBytes: Int {
+        title.utf8.count
+            + preview.utf8.count
+            + (text?.utf8.count ?? 0)
+            + (imageData?.count ?? 0)
+    }
+
     func matchesClipboardText(_ value: String) -> Bool {
         kind == .text && text == value
     }
