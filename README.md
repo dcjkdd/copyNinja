@@ -1,0 +1,34 @@
+# copyNinja
+
+copyNinja is a native macOS clipboard manager inspired by Ditto.
+
+The first milestone focuses on a local-first workflow:
+
+- Monitor clipboard changes while the app is running.
+- Save text and image clips locally.
+- Open a searchable history window from the menu bar.
+- Copy or paste a selected history item back into the active app.
+- Favorite, delete, and clear clip history.
+
+## Run
+
+```sh
+swift run CopyNinja
+```
+
+The app is currently a Swift Package-based macOS prototype. A full Xcode project
+and distributable `.app` bundle can be added once Xcode is installed.
+
+To create a simple local `.app` bundle:
+
+```sh
+Scripts/make-app-bundle.zsh
+```
+
+The script writes `.build/debug/copyNinja.app`.
+
+## Notes
+
+macOS requires Accessibility permission before an app can synthesize `Command+V`
+into another app. Without that permission, copyNinja can still put a clip back on
+the pasteboard; the automatic paste action may be blocked by the system.
