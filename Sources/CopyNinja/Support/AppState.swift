@@ -318,7 +318,7 @@ final class AppState: ObservableObject {
 
         let modifiers = event.modifierFlags
             .intersection(.deviceIndependentFlagsMask)
-            .subtracting(.capsLock)
+            .subtracting([.capsLock, .numericPad, .function])
 
         if event.keyCode == UInt16(kVK_ANSI_C), modifiers == .command {
             guard !hasActiveTextSelection else {

@@ -144,10 +144,10 @@ private struct ClipListView: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-            List(appState.filteredClips, selection: $selectedClipID) { item in
+            List(appState.filteredClips) { item in
                 ClipRowView(item: item)
                     .id(item.id)
-                    .tag(item.id)
+                    .listRowBackground(rowBackground(for: item))
                     .simultaneousGesture(TapGesture(count: 1).onEnded {
                         selectedClipID = item.id
                     })
@@ -188,6 +188,10 @@ private struct ClipListView: View {
                 }
             }
         }
+    }
+
+    private func rowBackground(for item: ClipItem) -> Color {
+        item.id == selectedClipID ? Color.accentColor.opacity(0.18) : Color.clear
     }
 
     private func scrollToClip(_ clipID: ClipItem.ID?, with proxy: ScrollViewProxy) {
