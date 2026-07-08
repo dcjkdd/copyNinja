@@ -59,6 +59,7 @@ enum L10nKey: String {
     case pastedClip
     case pauseMonitoring
     case retention
+    case recentClips
     case removeFavorite
     case requiredForAutomaticPaste
     case resumeMonitoring
@@ -68,6 +69,7 @@ enum L10nKey: String {
     case text
     case togglePauseMonitoring
     case toggleResumeMonitoring
+    case pasteClip
     case shortcutHint
     case quitCopyNinja
     case ready
@@ -158,6 +160,7 @@ enum L10n {
         .pastedClip: "Pasted clip",
         .pauseMonitoring: "Pause Monitoring",
         .retention: "Retention",
+        .recentClips: "Recent Clips",
         .removeFavorite: "Remove Favorite",
         .requiredForAutomaticPaste: "Required for automatic paste into the previous app.",
         .resumeMonitoring: "Resume Monitoring",
@@ -168,6 +171,7 @@ enum L10n {
         .text: "Text",
         .togglePauseMonitoring: "Pause monitoring",
         .toggleResumeMonitoring: "Resume monitoring",
+        .pasteClip: "Paste: %@",
         .quitCopyNinja: "Quit copyNinja",
         .ready: "Ready",
         .loadHistoryFailed: "Could not load history: %@",
@@ -214,6 +218,7 @@ enum L10n {
         .pastedClip: "已粘贴剪贴内容",
         .pauseMonitoring: "暂停监听",
         .retention: "保留策略",
+        .recentClips: "最近剪贴内容",
         .removeFavorite: "取消收藏",
         .requiredForAutomaticPaste: "自动粘贴到上一个 App 需要开启此权限。",
         .resumeMonitoring: "继续监听",
@@ -224,6 +229,7 @@ enum L10n {
         .text: "文本",
         .togglePauseMonitoring: "暂停监听",
         .toggleResumeMonitoring: "继续监听",
+        .pasteClip: "粘贴：%@",
         .quitCopyNinja: "退出 copyNinja",
         .ready: "就绪",
         .loadHistoryFailed: "无法加载历史：%@",

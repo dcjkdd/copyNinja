@@ -24,9 +24,8 @@ struct CopyNinjaApp: App {
 
             CommandMenu(appState.t(.clipboard)) {
                 Button(appState.t(.copySelectedClip)) {
-                    appState.copySelectedClip()
+                    appState.copySelectedClipAndHide()
                 }
-                .keyboardShortcut("c", modifiers: .command)
                 .disabled(appState.selectedClip == nil)
 
                 Divider()

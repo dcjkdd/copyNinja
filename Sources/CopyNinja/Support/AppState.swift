@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import SwiftUI
 
 @MainActor
@@ -39,8 +40,11 @@ final class AppState: ObservableObject {
     private let monitor: ClipboardMonitor
     private let hotKeyCenter = HotKeyCenter()
     private let windowCloseDelegate = MainWindowCloseDelegate()
+    private var keyboardMonitor: Any?
     private var retentionTimer: Timer?
+    private var workspaceActivationObserver: NSObjectProtocol?
     private weak var mainWindow: NSWindow?
+    private var returnApplication: NSRunningApplication?
 
     var filteredClips: [ClipItem] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -98,6 +102,8 @@ final class AppState: ObservableObject {
         }
 
         startRetentionTimer()
+        startKeyboardMonitor()
+        startWorkspaceActivationObserver()
     }
 
     func toggleMonitoring() {
@@ -144,12 +150,24 @@ final class AppState: ObservableObject {
         copyToPasteboard(selectedClip)
     }
 
+    func copySelectedClipAndHide() {
+        guard let selectedClip else {
+            statusMessage = t(.noClipSelected)
+            return
+        }
+
+        copyToPasteboard(selectedClip)
+        hideMainWindow()
+    }
+
     func paste(_ item: ClipItem) {
+        rememberReturnApplication(NSWorkspace.shared.frontmostApplication)
+        let targetApplication = returnApplication
         writeToPasteboard(item)
         markUsed(item)
-        hideMainWindow()
+        hideMainWindow(returningTo: targetApplication)
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
             PastePerformer.pasteFromPasteboard()
         }
 
@@ -187,6 +205,28 @@ final class AppState: ObservableObject {
         }
     }
 
+    func selectAdjacentClip(offset: Int) {
+        let visibleClips = filteredClips
+
+        guard !visibleClips.isEmpty else {
+            selectedClipID = nil
+            return
+        }
+
+        let currentIndex = selectedClipID.flatMap { selectedID in
+            visibleClips.firstIndex { $0.id == selectedID }
+        }
+
+        let nextIndex: Int
+        if let currentIndex {
+            nextIndex = max(0, min(visibleClips.count - 1, currentIndex + offset))
+        } else {
+            nextIndex = offset >= 0 ? 0 : visibleClips.count - 1
+        }
+
+        selectedClipID = visibleClips[nextIndex].id
+    }
+
     func requestAccessibilityPermission() {
         PastePerformer.requestAccessibilityPermission()
     }
@@ -208,11 +248,26 @@ final class AppState: ObservableObject {
         item.kind == .image && item.title == "Image clip" ? t(.imageClip) : item.title
     }
 
+    func menuTitle(for item: ClipItem) -> String {
+        let compactTitle = displayTitle(for: item)
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        let title = compactTitle.isEmpty ? label(for: item.kind) : compactTitle
+
+        guard title.count > 44 else {
+            return title
+        }
+
+        return String(title.prefix(41)) + "..."
+    }
+
     func formattedStorageLimit() -> String {
         ByteCountFormatter.string(fromByteCount: Int64(maxTotalSizeMB) * 1024 * 1024, countStyle: .file)
     }
 
     func showMainWindow() {
+        rememberReturnApplication(NSWorkspace.shared.frontmostApplication)
         NSApp.activate(ignoringOtherApps: true)
 
         if let window = mainWindow ?? NSApp.windows.first(where: { $0.title == "copyNinja" }) {
@@ -227,8 +282,115 @@ final class AppState: ObservableObject {
         window.delegate = windowCloseDelegate
     }
 
-    private func hideMainWindow() {
-        NSApp.keyWindow?.orderOut(nil)
+    private func hideMainWindow(returningTo targetApplication: NSRunningApplication? = nil) {
+        (mainWindow ?? NSApp.keyWindow)?.orderOut(nil)
+        activateReturnApplication(targetApplication ?? returnApplication)
+    }
+
+    private func activateReturnApplication(_ application: NSRunningApplication?) {
+        guard let application,
+              !application.isTerminated,
+              application.processIdentifier != NSRunningApplication.current.processIdentifier else {
+            return
+        }
+
+        application.activate(options: [.activateIgnoringOtherApps])
+    }
+
+    private func startKeyboardMonitor() {
+        guard keyboardMonitor == nil else {
+            return
+        }
+
+        keyboardMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self else {
+                return event
+            }
+
+            return self.handleKeyDown(event) ? nil : event
+        }
+    }
+
+    private func handleKeyDown(_ event: NSEvent) -> Bool {
+        guard isMainWindowActive else {
+            return false
+        }
+
+        let modifiers = event.modifierFlags
+            .intersection(.deviceIndependentFlagsMask)
+            .subtracting(.capsLock)
+
+        if event.keyCode == UInt16(kVK_ANSI_C), modifiers == .command {
+            guard !hasActiveTextSelection else {
+                return false
+            }
+
+            copySelectedClipAndHide()
+            return true
+        }
+
+        guard modifiers.isEmpty else {
+            return false
+        }
+
+        switch Int(event.keyCode) {
+        case kVK_Escape:
+            hideMainWindow()
+            return true
+        case kVK_UpArrow:
+            selectAdjacentClip(offset: -1)
+            return true
+        case kVK_DownArrow:
+            selectAdjacentClip(offset: 1)
+            return true
+        default:
+            return false
+        }
+    }
+
+    private var isMainWindowActive: Bool {
+        guard let window = mainWindow else {
+            return false
+        }
+
+        return window.isVisible && window.isKeyWindow
+    }
+
+    private var hasActiveTextSelection: Bool {
+        guard let firstResponder = mainWindow?.firstResponder as? NSTextView else {
+            return false
+        }
+
+        return firstResponder.selectedRange().length > 0
+    }
+
+    private func startWorkspaceActivationObserver() {
+        guard workspaceActivationObserver == nil else {
+            return
+        }
+
+        workspaceActivationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else {
+                return
+            }
+
+            Task { @MainActor in
+                self?.rememberReturnApplication(application)
+            }
+        }
+    }
+
+    private func rememberReturnApplication(_ application: NSRunningApplication?) {
+        guard let application,
+              application.processIdentifier != NSRunningApplication.current.processIdentifier else {
+            return
+        }
+
+        returnApplication = application
     }
 
     private func startRetentionTimer() {

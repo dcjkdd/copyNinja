@@ -15,19 +15,32 @@ struct MenuBarContentView: View {
 
         Divider()
 
-        if appState.clips.isEmpty {
-            Text(appState.t(.noClipsYet))
-        } else {
-            ForEach(appState.clips.prefix(6)) { item in
-                Button {
-                    appState.paste(item)
-                } label: {
-                    Label(appState.displayTitle(for: item), systemImage: item.kind.systemImage)
+        Menu(appState.t(.language)) {
+            Picker(appState.t(.language), selection: $appState.language) {
+                ForEach(AppLanguage.allCases) { language in
+                    Text(language.displayName)
+                        .tag(language)
                 }
             }
+        }
 
-            Divider()
+        Menu(appState.t(.recentClips)) {
+            if appState.clips.isEmpty {
+                Text(appState.t(.noClipsYet))
+            } else {
+                ForEach(appState.clips.prefix(6)) { item in
+                    Button {
+                        appState.paste(item)
+                    } label: {
+                        Label(appState.t(.pasteClip, appState.menuTitle(for: item)), systemImage: item.kind.systemImage)
+                    }
+                }
+            }
+        }
 
+        Divider()
+
+        if !appState.clips.isEmpty {
             Button(appState.t(.clearNonFavorites)) {
                 appState.clearHistory()
             }

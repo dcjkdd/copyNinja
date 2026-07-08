@@ -143,40 +143,61 @@ private struct ClipListView: View {
     @Binding var selectedClipID: ClipItem.ID?
 
     var body: some View {
-        List(appState.filteredClips, selection: $selectedClipID) { item in
-            ClipRowView(item: item)
-                .tag(item.id)
-                .simultaneousGesture(TapGesture(count: 1).onEnded {
-                    selectedClipID = item.id
-                })
-                .simultaneousGesture(TapGesture(count: 2).onEnded {
-                    selectedClipID = item.id
-                    appState.copyToPasteboard(item)
-                })
-                .contextMenu {
-                    Button(appState.t(.paste)) {
+        ScrollViewReader { proxy in
+            List(appState.filteredClips, selection: $selectedClipID) { item in
+                ClipRowView(item: item)
+                    .id(item.id)
+                    .tag(item.id)
+                    .simultaneousGesture(TapGesture(count: 1).onEnded {
+                        selectedClipID = item.id
+                    })
+                    .simultaneousGesture(TapGesture(count: 2).onEnded {
+                        selectedClipID = item.id
                         appState.paste(item)
-                    }
+                    })
+                    .contextMenu {
+                        Button(appState.t(.paste)) {
+                            appState.paste(item)
+                        }
 
-                    Button(appState.t(.copy)) {
-                        appState.copyToPasteboard(item)
-                    }
+                        Button(appState.t(.copy)) {
+                            appState.copyToPasteboard(item)
+                        }
 
-                    Button(item.isFavorite ? appState.t(.removeFavorite) : appState.t(.favorite)) {
-                        appState.toggleFavorite(item)
-                    }
+                        Button(item.isFavorite ? appState.t(.removeFavorite) : appState.t(.favorite)) {
+                            appState.toggleFavorite(item)
+                        }
 
-                    Divider()
+                        Divider()
 
-                    Button(appState.t(.delete), role: .destructive) {
-                        appState.delete(item)
+                        Button(appState.t(.delete), role: .destructive) {
+                            appState.delete(item)
+                        }
                     }
+            }
+            .listStyle(.sidebar)
+            .onChange(of: selectedClipID) { clipID in
+                scrollToClip(clipID, with: proxy)
+            }
+            .onChange(of: appState.filteredClips) { _ in
+                scrollToClip(selectedClipID, with: proxy)
+            }
+            .overlay {
+                if appState.filteredClips.isEmpty {
+                    EmptyStateView()
                 }
+            }
         }
-        .listStyle(.sidebar)
-        .overlay {
-            if appState.filteredClips.isEmpty {
-                EmptyStateView()
+    }
+
+    private func scrollToClip(_ clipID: ClipItem.ID?, with proxy: ScrollViewProxy) {
+        guard let clipID else {
+            return
+        }
+
+        DispatchQueue.main.async {
+            withAnimation(.easeInOut(duration: 0.12)) {
+                proxy.scrollTo(clipID, anchor: .center)
             }
         }
     }
