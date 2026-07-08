@@ -146,6 +146,13 @@ private struct ClipListView: View {
         List(appState.filteredClips, selection: $selectedClipID) { item in
             ClipRowView(item: item)
                 .tag(item.id)
+                .simultaneousGesture(TapGesture(count: 1).onEnded {
+                    selectedClipID = item.id
+                })
+                .simultaneousGesture(TapGesture(count: 2).onEnded {
+                    selectedClipID = item.id
+                    appState.copyToPasteboard(item)
+                })
                 .contextMenu {
                     Button(appState.t(.paste)) {
                         appState.paste(item)
@@ -215,9 +222,6 @@ private struct ClipRowView: View {
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) {
-            appState.copyToPasteboard(item)
-        }
     }
 }
 
