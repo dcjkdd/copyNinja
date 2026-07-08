@@ -126,8 +126,9 @@ final class SQLiteClipStore: ClipStore {
         }
 
         var clips: [ClipItem] = []
+        var stepResult = sqlite3_step(statement)
 
-        while sqlite3_step(statement) == SQLITE_ROW {
+        while stepResult == SQLITE_ROW {
             guard
                 let idString = sqlite3_column_text(statement, 0).map({ String(cString: $0) }),
                 let id = UUID(uuidString: idString),
@@ -162,6 +163,12 @@ final class SQLiteClipStore: ClipStore {
                     useCount: useCount
                 )
             )
+
+            stepResult = sqlite3_step(statement)
+        }
+
+        guard stepResult == SQLITE_DONE else {
+            throw ClipStoreError.executeStatement(errorMessage(database))
         }
 
         return clips

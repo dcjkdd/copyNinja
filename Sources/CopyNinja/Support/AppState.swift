@@ -39,6 +39,7 @@ final class AppState: ObservableObject {
     private let monitor: ClipboardMonitor
     private let hotKeyCenter = HotKeyCenter()
     private let windowCloseDelegate = MainWindowCloseDelegate()
+    private var retentionTimer: Timer?
     private weak var mainWindow: NSWindow?
 
     var filteredClips: [ClipItem] {
@@ -95,6 +96,8 @@ final class AppState: ObservableObject {
                 self?.showMainWindow()
             }
         }
+
+        startRetentionTimer()
     }
 
     func toggleMonitoring() {
@@ -226,6 +229,27 @@ final class AppState: ObservableObject {
 
     private func hideMainWindow() {
         NSApp.keyWindow?.orderOut(nil)
+    }
+
+    private func startRetentionTimer() {
+        guard retentionTimer == nil else {
+            return
+        }
+
+        let timer = Timer(timeInterval: Defaults.retentionCleanupInterval, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.cleanupExpiredClipsIfNeeded()
+            }
+        }
+
+        RunLoop.main.add(timer, forMode: .common)
+        retentionTimer = timer
+    }
+
+    private func cleanupExpiredClipsIfNeeded() {
+        if applyRetentionPolicy() {
+            save()
+        }
     }
 
     private func load() {
@@ -361,6 +385,7 @@ private enum Defaults {
     static let maxAgeDays = "copyNinja.maxAgeDays"
     static let maxTotalSizeMB = "copyNinja.maxTotalSizeMB"
     static let language = "copyNinja.language"
+    static let retentionCleanupInterval: TimeInterval = 60 * 60
 }
 
 private final class MainWindowCloseDelegate: NSObject, NSWindowDelegate {
