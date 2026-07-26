@@ -32,6 +32,8 @@ struct ClipItem: Identifiable, Codable, Hashable {
     var preview: String
     var text: String?
     var imageData: Data?
+    var rtfData: Data?
+    var htmlData: Data?
     var createdAt: Date
     var lastUsedAt: Date?
     var isFavorite: Bool
@@ -44,6 +46,8 @@ struct ClipItem: Identifiable, Codable, Hashable {
         preview: String,
         text: String? = nil,
         imageData: Data? = nil,
+        rtfData: Data? = nil,
+        htmlData: Data? = nil,
         createdAt: Date = Date(),
         lastUsedAt: Date? = nil,
         isFavorite: Bool = false,
@@ -55,6 +59,8 @@ struct ClipItem: Identifiable, Codable, Hashable {
         self.preview = preview
         self.text = text
         self.imageData = imageData
+        self.rtfData = rtfData
+        self.htmlData = htmlData
         self.createdAt = createdAt
         self.lastUsedAt = lastUsedAt
         self.isFavorite = isFavorite
@@ -68,10 +74,13 @@ struct ClipItem: Identifiable, Codable, Hashable {
     }
 
     var storageBytes: Int {
-        title.utf8.count
-            + preview.utf8.count
-            + (text?.utf8.count ?? 0)
-            + (imageData?.count ?? 0)
+        let titleBytes = title.utf8.count
+        let previewBytes = preview.utf8.count
+        let plainTextBytes = text?.utf8.count ?? 0
+        let imageBytes = imageData?.count ?? 0
+        let richTextBytes = rtfData?.count ?? 0
+        let htmlBytes = htmlData?.count ?? 0
+        return titleBytes + previewBytes + plainTextBytes + imageBytes + richTextBytes + htmlBytes
     }
 
     func matchesClipboardText(_ value: String) -> Bool {

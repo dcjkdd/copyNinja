@@ -1,9 +1,11 @@
 import Carbon.HIToolbox
 import Foundation
+import Sauce
 
 final class HotKeyCenter {
     private var hotKeyRef: EventHotKeyRef?
     private var eventHandler: EventHandlerRef?
+    private var keyboardLayoutObserver: NSObjectProtocol?
     private var action: (() -> Void)?
 
     deinit {
@@ -36,15 +38,15 @@ final class HotKeyCenter {
             &eventHandler
         )
 
-        let hotKeyID = EventHotKeyID(signature: fourCharCode("CPNJ"), id: 1)
-        RegisterEventHotKey(
-            UInt32(kVK_ANSI_V),
-            UInt32(cmdKey | optionKey),
-            hotKeyID,
-            GetApplicationEventTarget(),
-            0,
-            &hotKeyRef
-        )
+        registerHotKeyForCurrentLayout()
+
+        keyboardLayoutObserver = NotificationCenter.default.addObserver(
+            forName: .SauceSelectedKeyboardInputSourceChanged,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.registerHotKeyForCurrentLayout()
+        }
     }
 
     func unregister() {
@@ -58,7 +60,29 @@ final class HotKeyCenter {
             self.eventHandler = nil
         }
 
+        if let keyboardLayoutObserver {
+            NotificationCenter.default.removeObserver(keyboardLayoutObserver)
+            self.keyboardLayoutObserver = nil
+        }
+
         action = nil
+    }
+
+    private func registerHotKeyForCurrentLayout() {
+        if let hotKeyRef {
+            UnregisterEventHotKey(hotKeyRef)
+            self.hotKeyRef = nil
+        }
+
+        let hotKeyID = EventHotKeyID(signature: fourCharCode("CPNJ"), id: 1)
+        RegisterEventHotKey(
+            UInt32(Sauce.shared.keyCode(for: .v)),
+            UInt32(cmdKey | optionKey),
+            hotKeyID,
+            GetApplicationEventTarget(),
+            0,
+            &hotKeyRef
+        )
     }
 }
 

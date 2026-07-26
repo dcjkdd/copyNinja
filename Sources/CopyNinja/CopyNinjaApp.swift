@@ -17,7 +17,7 @@ struct CopyNinjaApp: App {
         .commands {
             CommandGroup(after: .appInfo) {
                 Button(appState.t(.showCopyNinja)) {
-                    appState.showMainWindow()
+                    appState.toggleQuickPanel()
                 }
                 .keyboardShortcut("v", modifiers: [.command, .option])
             }

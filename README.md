@@ -9,6 +9,14 @@ The first milestone focuses on a local-first workflow:
 - Open a searchable history window from the menu bar.
 - Copy or paste a selected history item back into the active app.
 - Favorite, delete, and clear clip history.
+- Open a mouse-positioned quick panel with `Option-Command-V`.
+- Use Return to preserve captured RTF/HTML formatting, Option-Return for plain
+  text, and Control-Return for configurable transformed paste.
+- Search across case, width, kana, and whitespace differences.
+
+Clipboard entries marked concealed, transient, or auto-generated are ignored
+before copyNinja reads their contents. copyNinja also skips its own pasteboard
+writes so copy/paste actions do not create duplicate history entries.
 
 ## Storage
 
@@ -34,6 +42,13 @@ launch.
 swift run CopyNinja
 ```
 
+Run the repository's clipboard safety, search, rich/plain-text, database
+migration, and transformation checks with:
+
+```sh
+Scripts/run-tests.zsh
+```
+
 The app is currently a Swift Package-based macOS prototype. A full Xcode project
 and distributable `.app` bundle can be added once Xcode is installed.
 
@@ -44,14 +59,25 @@ Scripts/make-app-bundle.zsh
 ```
 
 The script builds both Apple Silicon (`arm64`) and Intel (`x86_64`) slices, then
-writes:
+generates the macOS icon from `Assets/copyNinja-AppIcon.png`, and writes:
 
 - `.build/universal/debug/copyNinja.app`
 - `.build/dist/copyNinja.zip`
+- `.build/dist/copyNinja-universal.zip`
+- `.build/dist/copyNinja-intel.zip`
 
 The zip is suitable for small private testing on both Apple Silicon and Intel
 Macs. Friends may still need to right-click the app and choose Open the first
 time because ad-hoc signing is not the same as Apple Developer ID notarization.
+For Intel-only testers, send `.build/dist/copyNinja-intel.zip`.
+
+If macOS still blocks the app, unzip it, drag `copyNinja.app` to
+`/Applications`, then Control-click the app and choose Open. If macOS says the
+app is damaged, remove the download quarantine flag and open it again:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/copyNinja.app
+```
 
 ## Notes
 

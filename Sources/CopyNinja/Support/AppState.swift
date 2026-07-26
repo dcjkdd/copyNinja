@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import Sauce
 import SwiftUI
 
 @MainActor
@@ -7,8 +8,11 @@ final class AppState: ObservableObject {
     static let shared = AppState()
 
     @Published private(set) var clips: [ClipItem] = []
+    @Published private(set) var selectedClipScrollRequest = 0
+    @Published private(set) var quickPanelSearchFocusRequest = 0
     @Published var searchText = ""
     @Published var selectedClipID: ClipItem.ID?
+    @Published var isQuickPanelSearchActive = false
     @Published var isMonitoring = true
     @Published var language: AppLanguage {
         didSet {
@@ -35,27 +39,38 @@ final class AppState: ObservableObject {
             applyRetentionAndSave()
         }
     }
+    @Published var transformHalfWidth: Bool {
+        didSet {
+            UserDefaults.standard.set(transformHalfWidth, forKey: Defaults.transformHalfWidth)
+        }
+    }
+    @Published var transformCleanURL: Bool {
+        didSet {
+            UserDefaults.standard.set(transformCleanURL, forKey: Defaults.transformCleanURL)
+        }
+    }
+    @Published var transformTidyWhitespace: Bool {
+        didSet {
+            UserDefaults.standard.set(transformTidyWhitespace, forKey: Defaults.transformTidyWhitespace)
+        }
+    }
 
     private let store: ClipStore
     private let monitor: ClipboardMonitor
+    private let pasteboardWriteGate: PasteboardWriteGate
+    private let searchIndex = ClipSearchIndex()
     private let hotKeyCenter = HotKeyCenter()
+    private lazy var quickPanelController = QuickPanelController(appState: self)
     private let windowCloseDelegate = MainWindowCloseDelegate()
     private var keyboardMonitor: Any?
     private var retentionTimer: Timer?
     private var workspaceActivationObserver: NSObjectProtocol?
     private weak var mainWindow: NSWindow?
     private var returnApplication: NSRunningApplication?
+    private var activePasteRequestChangeCount: Int?
 
     var filteredClips: [ClipItem] {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        guard !query.isEmpty else {
-            return clips
-        }
-
-        return clips.filter {
-            $0.searchableText.localizedCaseInsensitiveContains(query)
-        }
+        searchIndex.filter(clips, query: searchText)
     }
 
     var selectedClip: ClipItem? {
@@ -69,6 +84,8 @@ final class AppState: ObservableObject {
 
     private init(store: ClipStore = SQLiteClipStore()) {
         self.store = store
+        let pasteboardWriteGate = PasteboardWriteGate()
+        self.pasteboardWriteGate = pasteboardWriteGate
 
         let storedMaxItems = UserDefaults.standard.integer(forKey: Defaults.maxItems)
         maxItems = storedMaxItems == 0 ? 500 : storedMaxItems
@@ -79,9 +96,21 @@ final class AppState: ObservableObject {
         let storedLanguage = UserDefaults.standard.string(forKey: Defaults.language)
         let initialLanguage = storedLanguage.flatMap(AppLanguage.init(rawValue:)) ?? .system
         language = initialLanguage
+        transformHalfWidth = Self.storedBoolean(
+            forKey: Defaults.transformHalfWidth,
+            defaultValue: true
+        )
+        transformCleanURL = Self.storedBoolean(
+            forKey: Defaults.transformCleanURL,
+            defaultValue: true
+        )
+        transformTidyWhitespace = Self.storedBoolean(
+            forKey: Defaults.transformTidyWhitespace,
+            defaultValue: false
+        )
         statusMessage = L10n.text(.ready, language: initialLanguage)
 
-        monitor = ClipboardMonitor { snapshot in
+        monitor = ClipboardMonitor(writeGate: pasteboardWriteGate) { snapshot in
             Task { @MainActor in
                 AppState.shared.capture(snapshot)
             }
@@ -97,7 +126,7 @@ final class AppState: ObservableObject {
 
         hotKeyCenter.register { [weak self] in
             Task { @MainActor in
-                self?.showMainWindow()
+                self?.toggleQuickPanel()
             }
         }
 
@@ -130,15 +159,21 @@ final class AppState: ObservableObject {
         }
 
         clips.insert(clip, at: 0)
+        searchIndex.insertOrUpdate(clip)
         applyRetentionPolicy()
         save()
         statusMessage = clip.kind == .image ? t(.capturedImageClip) : t(.capturedTextClip)
     }
 
-    func copyToPasteboard(_ item: ClipItem) {
-        writeToPasteboard(item)
+    @discardableResult
+    func copyToPasteboard(_ item: ClipItem) -> Bool {
+        guard writeToPasteboard(item) != nil else {
+            return false
+        }
+
         markUsed(item)
         statusMessage = t(.copiedToPasteboard)
+        return true
     }
 
     func copySelectedClip() {
@@ -156,24 +191,48 @@ final class AppState: ObservableObject {
             return
         }
 
-        copyToPasteboard(selectedClip)
-        hideMainWindow()
+        if copyToPasteboard(selectedClip) {
+            hideMainWindow()
+        }
     }
 
-    func paste(_ item: ClipItem) {
-        rememberReturnApplication(NSWorkspace.shared.frontmostApplication)
-        let targetApplication = returnApplication
-        writeToPasteboard(item)
-        markUsed(item)
-        hideMainWindow(returningTo: targetApplication)
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
-            PastePerformer.pasteFromPasteboard()
+    func paste(_ item: ClipItem, mode: PasteMode = .standard) {
+        guard mode == .standard || item.kind == .text else {
+            statusMessage = t(.textPasteModeRequiresText)
+            return
         }
 
-        statusMessage = AXIsProcessTrusted()
-            ? t(.pastedClip)
-            : t(.copiedClipAccessibilityRequired)
+        rememberReturnApplication(NSWorkspace.shared.frontmostApplication)
+        let targetApplication = returnApplication
+
+        guard let pasteboardChangeCount = writeToPasteboard(item, mode: mode) else {
+            return
+        }
+
+        activePasteRequestChangeCount = pasteboardChangeCount
+        markUsed(item)
+        quickPanelController.hide(restorePreviousApplication: false)
+        hideMainWindow(returningTo: targetApplication)
+        PastePerformer.pasteFromPasteboard(
+            into: targetApplication,
+            expectedPasteboardChangeCount: pasteboardChangeCount
+        ) { [weak self] result in
+            guard let self,
+                  self.activePasteRequestChangeCount == pasteboardChangeCount else {
+                return
+            }
+
+            self.activePasteRequestChangeCount = nil
+
+            switch result {
+            case .pasted:
+                self.statusMessage = self.t(.pastedClip)
+            case .accessibilityRequired:
+                self.statusMessage = self.t(.copiedClipAccessibilityRequired)
+            case .cancelled:
+                self.statusMessage = self.t(.copiedClipPasteCancelled)
+            }
+        }
     }
 
     func toggleFavorite(_ item: ClipItem) {
@@ -187,6 +246,7 @@ final class AppState: ObservableObject {
 
     func delete(_ item: ClipItem) {
         clips.removeAll { $0.id == item.id }
+        searchIndex.remove(item)
         selectFallbackClipIfNeeded()
         save()
         statusMessage = t(.deletedClip)
@@ -194,6 +254,7 @@ final class AppState: ObservableObject {
 
     func clearHistory() {
         clips.removeAll { !$0.isFavorite }
+        searchIndex.retain(ids: Set(clips.map(\.id)))
         selectFallbackClipIfNeeded()
         save()
         statusMessage = t(.clearNonFavoriteClips)
@@ -205,8 +266,8 @@ final class AppState: ObservableObject {
         }
     }
 
-    func selectAdjacentClip(offset: Int) {
-        let visibleClips = filteredClips
+    func selectAdjacentClip(offset: Int, limit: Int? = nil) {
+        let visibleClips = limit.map { Array(filteredClips.prefix($0)) } ?? filteredClips
 
         guard !visibleClips.isEmpty else {
             selectedClipID = nil
@@ -266,8 +327,13 @@ final class AppState: ObservableObject {
         ByteCountFormatter.string(fromByteCount: Int64(maxTotalSizeMB) * 1024 * 1024, countStyle: .file)
     }
 
-    func showMainWindow() {
+    func showMainWindow(selectingNewestClip: Bool = false) {
         rememberReturnApplication(NSWorkspace.shared.frontmostApplication)
+
+        if selectingNewestClip {
+            selectNewestClipForShortcutOpen()
+        }
+
         NSApp.activate(ignoringOtherApps: true)
 
         if let window = mainWindow ?? NSApp.windows.first(where: { $0.title == "copyNinja" }) {
@@ -275,11 +341,41 @@ final class AppState: ObservableObject {
         }
     }
 
+    func toggleQuickPanel() {
+        if quickPanelController.isVisible {
+            quickPanelController.hide(restorePreviousApplication: true)
+        } else {
+            quickPanelController.show()
+        }
+    }
+
+    func activateQuickPanelSearch() {
+        isQuickPanelSearchActive = true
+        quickPanelSearchFocusRequest += 1
+    }
+
+    func prepareQuickPanelForPresentation() {
+        rememberReturnApplication(NSWorkspace.shared.frontmostApplication)
+        searchText = ""
+        isQuickPanelSearchActive = false
+        selectedClipID = clips.first?.id
+    }
+
+    func restoreReturnApplication() {
+        activateReturnApplication(returnApplication)
+    }
+
     func registerMainWindow(_ window: NSWindow) {
         mainWindow = window
         window.title = "copyNinja"
         window.isReleasedWhenClosed = false
         window.delegate = windowCloseDelegate
+    }
+
+    private func selectNewestClipForShortcutOpen() {
+        searchText = ""
+        selectedClipID = clips.first?.id
+        selectedClipScrollRequest += 1
     }
 
     private func hideMainWindow(returningTo targetApplication: NSRunningApplication? = nil) {
@@ -320,12 +416,25 @@ final class AppState: ObservableObject {
             .intersection(.deviceIndependentFlagsMask)
             .subtracting([.capsLock, .numericPad, .function])
 
-        if event.keyCode == UInt16(kVK_ANSI_C), modifiers == .command {
+        if event.keyCode == Sauce.shared.keyCode(for: .c), modifiers == .command {
             guard !hasActiveTextSelection else {
                 return false
             }
 
             copySelectedClipAndHide()
+            return true
+        }
+
+        if (event.keyCode == UInt16(kVK_Return) || event.keyCode == UInt16(kVK_ANSI_KeypadEnter)),
+           modifiers.isEmpty || modifiers == .option || modifiers == .control {
+            guard !hasMarkedText, let selectedClip else {
+                return false
+            }
+
+            let mode: PasteMode = modifiers == .option
+                ? .plainText
+                : (modifiers == .control ? .transformed : .standard)
+            paste(selectedClip, mode: mode)
             return true
         }
 
@@ -362,6 +471,10 @@ final class AppState: ObservableObject {
         }
 
         return firstResponder.selectedRange().length > 0
+    }
+
+    private var hasMarkedText: Bool {
+        (mainWindow?.firstResponder as? NSTextView)?.hasMarkedText() == true
     }
 
     private func startWorkspaceActivationObserver() {
@@ -417,11 +530,13 @@ final class AppState: ObservableObject {
     private func load() {
         do {
             clips = try store.load()
+            searchIndex.rebuild(with: clips)
             if applyRetentionPolicy() {
                 save()
             }
         } catch {
             clips = []
+            searchIndex.rebuild(with: [])
             statusMessage = t(.loadHistoryFailed, error.localizedDescription)
         }
     }
@@ -434,21 +549,46 @@ final class AppState: ObservableObject {
         }
     }
 
-    private func writeToPasteboard(_ item: ClipItem) {
+    private func writeToPasteboard(_ item: ClipItem, mode: PasteMode = .standard) -> Int? {
         let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
+        let didWrite: Bool
 
         switch item.kind {
         case .text:
-            if let text = item.text {
-                pasteboard.setString(text, forType: .string)
+            guard let pasteboardItem = PasteboardPayloadBuilder.makeTextItem(
+                from: item,
+                mode: mode,
+                transformOptions: PasteTransformOptions(
+                    convertsToHalfWidth: transformHalfWidth,
+                    removesTrackingParameters: transformCleanURL,
+                    tidiesWhitespace: transformTidyWhitespace
+                )
+            ) else {
+                return nil
             }
 
+            pasteboard.clearContents()
+            didWrite = pasteboard.writeObjects([pasteboardItem])
+
         case .image:
-            if let data = item.imageData, let image = NSImage(data: data) {
-                pasteboard.writeObjects([image])
+            guard mode == .standard,
+                  let data = item.imageData,
+                  let image = NSImage(data: data) else {
+                return nil
             }
+
+            pasteboard.clearContents()
+            didWrite = pasteboard.writeObjects([image])
         }
+
+        guard didWrite else {
+            return nil
+        }
+
+        let changeCount = pasteboard.changeCount
+        pasteboardWriteGate.noteSelfWrite(changeCount: changeCount)
+        activePasteRequestChangeCount = nil
+        return changeCount
     }
 
     private func markUsed(_ item: ClipItem) {
@@ -482,6 +622,10 @@ final class AppState: ObservableObject {
             return false
         }
 
+        if item.kind == .text {
+            clips[duplicateIndex].rtfData = item.rtfData
+            clips[duplicateIndex].htmlData = item.htmlData
+        }
         clips[duplicateIndex].createdAt = Date()
         let duplicate = clips.remove(at: duplicateIndex)
         clips.insert(duplicate, at: 0)
@@ -535,10 +679,19 @@ final class AppState: ObservableObject {
 
         if changed {
             clips = retained
+            searchIndex.retain(ids: Set(retained.map(\.id)))
             selectFallbackClipIfNeeded()
         }
 
         return changed
+    }
+
+    private static func storedBoolean(forKey key: String, defaultValue: Bool) -> Bool {
+        guard UserDefaults.standard.object(forKey: key) != nil else {
+            return defaultValue
+        }
+
+        return UserDefaults.standard.bool(forKey: key)
     }
 }
 
@@ -547,6 +700,9 @@ private enum Defaults {
     static let maxAgeDays = "copyNinja.maxAgeDays"
     static let maxTotalSizeMB = "copyNinja.maxTotalSizeMB"
     static let language = "copyNinja.language"
+    static let transformHalfWidth = "copyNinja.transformHalfWidth"
+    static let transformCleanURL = "copyNinja.transformCleanURL"
+    static let transformTidyWhitespace = "copyNinja.transformTidyWhitespace"
     static let retentionCleanupInterval: TimeInterval = 60 * 60
 }
 

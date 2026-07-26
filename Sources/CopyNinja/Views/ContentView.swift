@@ -66,6 +66,73 @@ private struct WindowAccessor: NSViewRepresentable {
     }
 }
 
+private struct RowDoubleClickHandler: NSViewRepresentable {
+    let onDoubleClick: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onDoubleClick: onDoubleClick)
+    }
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async {
+            context.coordinator.installIfNeeded(from: view)
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        context.coordinator.onDoubleClick = onDoubleClick
+
+        DispatchQueue.main.async {
+            context.coordinator.installIfNeeded(from: nsView)
+        }
+    }
+
+    final class Coordinator: NSObject {
+        var onDoubleClick: () -> Void
+        private weak var targetView: NSView?
+        private var recognizer: NSClickGestureRecognizer?
+
+        init(onDoubleClick: @escaping () -> Void) {
+            self.onDoubleClick = onDoubleClick
+        }
+
+        deinit {
+            if let recognizer, let targetView {
+                targetView.removeGestureRecognizer(recognizer)
+            }
+        }
+
+        func installIfNeeded(from view: NSView) {
+            guard let targetView = view.superview,
+                  self.targetView !== targetView else {
+                return
+            }
+
+            if let recognizer, let previousTargetView = self.targetView {
+                previousTargetView.removeGestureRecognizer(recognizer)
+            }
+
+            let recognizer = NSClickGestureRecognizer(target: self, action: #selector(handleDoubleClick(_:)))
+            recognizer.numberOfClicksRequired = 2
+            recognizer.buttonMask = 0x1
+
+            targetView.addGestureRecognizer(recognizer)
+            self.targetView = targetView
+            self.recognizer = recognizer
+        }
+
+        @objc private func handleDoubleClick(_ recognizer: NSClickGestureRecognizer) {
+            guard recognizer.state == .ended else {
+                return
+            }
+
+            onDoubleClick()
+        }
+    }
+}
+
 private struct HeaderView: View {
     @EnvironmentObject private var appState: AppState
 
@@ -148,12 +215,12 @@ private struct ClipListView: View {
                 ClipRowView(item: item)
                     .id(item.id)
                     .listRowBackground(rowBackground(for: item))
-                    .simultaneousGesture(TapGesture(count: 1).onEnded {
-                        selectedClipID = item.id
-                    })
-                    .simultaneousGesture(TapGesture(count: 2).onEnded {
+                    .background(RowDoubleClickHandler {
                         selectedClipID = item.id
                         appState.paste(item)
+                    })
+                    .simultaneousGesture(TapGesture(count: 1).onEnded {
+                        selectedClipID = item.id
                     })
                     .contextMenu {
                         Button(appState.t(.paste)) {
@@ -178,6 +245,9 @@ private struct ClipListView: View {
             .listStyle(.sidebar)
             .onChange(of: selectedClipID) { clipID in
                 scrollToClip(clipID, with: proxy)
+            }
+            .onChange(of: appState.selectedClipScrollRequest) { _ in
+                scrollToClip(selectedClipID, with: proxy)
             }
             .onChange(of: appState.filteredClips) { _ in
                 scrollToClip(selectedClipID, with: proxy)

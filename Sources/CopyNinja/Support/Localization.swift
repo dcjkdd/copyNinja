@@ -34,6 +34,7 @@ enum L10nKey: String {
     case clipboardMonitoringPaused
     case clipboardMonitoringResumed
     case copiedClipAccessibilityRequired
+    case copiedClipPasteCancelled
     case copiedToPasteboard
     case copy
     case copySelectedClip
@@ -67,12 +68,19 @@ enum L10nKey: String {
     case storageLimit
     case showCopyNinja
     case text
+    case textPasteModeRequiresText
     case togglePauseMonitoring
     case toggleResumeMonitoring
     case pasteClip
     case shortcutHint
     case quitCopyNinja
+    case quickPanelShortcutHint
     case ready
+    case transformPaste
+    case transformPasteHint
+    case convertFullWidthToHalfWidth
+    case removeTrackingParameters
+    case tidyWhitespace
     case loadHistoryFailed
     case saveHistoryFailed
 }
@@ -135,6 +143,7 @@ enum L10n {
         .clipboardMonitoringPaused: "Clipboard monitoring paused",
         .clipboardMonitoringResumed: "Clipboard monitoring resumed",
         .copiedClipAccessibilityRequired: "Copied clip. Enable Accessibility permission for automatic paste.",
+        .copiedClipPasteCancelled: "Copied clip. Automatic paste was cancelled because the target or clipboard changed.",
         .copiedToPasteboard: "Copied to pasteboard",
         .copy: "Copy",
         .copySelectedClip: "Copy Selected Clip",
@@ -169,11 +178,18 @@ enum L10n {
         .shortcutHint: "Option-Command-V opens copyNinja",
         .showCopyNinja: "Show copyNinja",
         .text: "Text",
+        .textPasteModeRequiresText: "Plain-text and transformed paste require a text clip.",
         .togglePauseMonitoring: "Pause monitoring",
         .toggleResumeMonitoring: "Resume monitoring",
         .pasteClip: "Paste: %@",
         .quitCopyNinja: "Quit copyNinja",
+        .quickPanelShortcutHint: "Return paste · ⌥Return plain text · ⌃Return transform · 1–0 quick paste · / search",
         .ready: "Ready",
+        .transformPaste: "Transformed Paste",
+        .transformPasteHint: "Use Control-Return in the quick panel or manager.",
+        .convertFullWidthToHalfWidth: "Convert full-width ASCII to half-width",
+        .removeTrackingParameters: "Remove URL tracking parameters",
+        .tidyWhitespace: "Collapse whitespace",
         .loadHistoryFailed: "Could not load history: %@",
         .saveHistoryFailed: "Could not save history: %@"
     ]
@@ -193,6 +209,7 @@ enum L10n {
         .clipboardMonitoringPaused: "已暂停剪贴板监听",
         .clipboardMonitoringResumed: "已恢复剪贴板监听",
         .copiedClipAccessibilityRequired: "已复制剪贴内容。开启辅助功能权限后可自动粘贴。",
+        .copiedClipPasteCancelled: "已复制剪贴内容。目标应用或剪贴板发生变化，已取消自动粘贴。",
         .copiedToPasteboard: "已复制到剪贴板",
         .copy: "复制",
         .copySelectedClip: "复制选中内容",
@@ -227,11 +244,18 @@ enum L10n {
         .shortcutHint: "Option-Command-V 打开 copyNinja",
         .showCopyNinja: "显示 copyNinja",
         .text: "文本",
+        .textPasteModeRequiresText: "纯文本和转换粘贴仅适用于文本剪贴内容。",
         .togglePauseMonitoring: "暂停监听",
         .toggleResumeMonitoring: "继续监听",
         .pasteClip: "粘贴：%@",
         .quitCopyNinja: "退出 copyNinja",
+        .quickPanelShortcutHint: "回车粘贴 · ⌥回车纯文本 · ⌃回车转换 · 1–0 快速粘贴 · / 搜索",
         .ready: "就绪",
+        .transformPaste: "转换粘贴",
+        .transformPasteHint: "在快捷面板或主窗口中按 Control-回车使用。",
+        .convertFullWidthToHalfWidth: "全角 ASCII 转半角",
+        .removeTrackingParameters: "清除 URL 跟踪参数",
+        .tidyWhitespace: "整理连续空白",
         .loadHistoryFailed: "无法加载历史：%@",
         .saveHistoryFailed: "无法保存历史：%@"
     ]

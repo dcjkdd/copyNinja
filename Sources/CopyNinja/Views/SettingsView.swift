@@ -52,6 +52,25 @@ struct SettingsView: View {
                     }
                 }
             }
+
+            Section(appState.t(.transformPaste)) {
+                Toggle(
+                    appState.t(.convertFullWidthToHalfWidth),
+                    isOn: $appState.transformHalfWidth
+                )
+                Toggle(
+                    appState.t(.removeTrackingParameters),
+                    isOn: $appState.transformCleanURL
+                )
+                Toggle(
+                    appState.t(.tidyWhitespace),
+                    isOn: $appState.transformTidyWhitespace
+                )
+
+                Text(appState.t(.transformPasteHint))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
         .padding()

@@ -4,6 +4,8 @@ struct ClipboardSnapshot {
     var kind: ClipKind
     var text: String?
     var imageData: Data?
+    var rtfData: Data? = nil
+    var htmlData: Data? = nil
 
     func makeClipItem() -> ClipItem? {
         switch kind {
@@ -17,7 +19,9 @@ struct ClipboardSnapshot {
                 kind: .text,
                 title: normalized.singleLinePreview(maxLength: 80),
                 preview: normalized.singleLinePreview(maxLength: 220),
-                text: text
+                text: text,
+                rtfData: rtfData,
+                htmlData: htmlData
             )
 
         case .image:
@@ -37,6 +41,7 @@ struct ClipboardSnapshot {
 
 final class ClipboardMonitor {
     private let pasteboard: NSPasteboard
+    private let writeGate: PasteboardWriteGate
     private let onChange: (ClipboardSnapshot) -> Void
     private var timer: Timer?
     private var lastChangeCount: Int
@@ -45,8 +50,13 @@ final class ClipboardMonitor {
         timer != nil
     }
 
-    init(pasteboard: NSPasteboard = .general, onChange: @escaping (ClipboardSnapshot) -> Void) {
+    init(
+        pasteboard: NSPasteboard = .general,
+        writeGate: PasteboardWriteGate,
+        onChange: @escaping (ClipboardSnapshot) -> Void
+    ) {
         self.pasteboard = pasteboard
+        self.writeGate = writeGate
         self.onChange = onChange
         lastChangeCount = pasteboard.changeCount
     }
@@ -67,15 +77,38 @@ final class ClipboardMonitor {
     }
 
     private func checkPasteboard() {
-        guard pasteboard.changeCount != lastChangeCount else {
+        let changeCount = pasteboard.changeCount
+
+        guard changeCount != lastChangeCount else {
             return
         }
 
-        lastChangeCount = pasteboard.changeCount
+        lastChangeCount = changeCount
+
+        guard !writeGate.isSelfWrite(changeCount: changeCount) else {
+            return
+        }
+
+        guard let pasteboardItems = pasteboard.pasteboardItems,
+              !pasteboardItems.isEmpty else {
+            return
+        }
+
+        guard !PasteboardSafety.shouldIgnore(items: pasteboardItems) else {
+            return
+        }
 
         if let string = pasteboard.string(forType: .string),
            !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            onChange(ClipboardSnapshot(kind: .text, text: string, imageData: nil))
+            onChange(
+                ClipboardSnapshot(
+                    kind: .text,
+                    text: string,
+                    imageData: nil,
+                    rtfData: pasteboard.data(forType: .rtf),
+                    htmlData: pasteboard.data(forType: .html)
+                )
+            )
             return
         }
 

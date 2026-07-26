@@ -38,6 +38,12 @@ final class SQLiteClipStore: ClipStore {
         legacyJSONURL = directoryURL.appendingPathComponent("clips.json")
     }
 
+    init(directoryURL: URL) {
+        self.directoryURL = directoryURL
+        databaseURL = directoryURL.appendingPathComponent("clips.sqlite3")
+        legacyJSONURL = directoryURL.appendingPathComponent("clips.json")
+    }
+
     func load() throws -> [ClipItem] {
         try withDatabase { database in
             if try isDatabaseEmpty(database), let migratedClips = try migrateLegacyJSONIfNeeded(database) {
@@ -97,6 +103,8 @@ final class SQLiteClipStore: ClipStore {
                 preview TEXT NOT NULL,
                 text TEXT,
                 image_data BLOB,
+                rtf_data BLOB,
+                html_data BLOB,
                 created_at REAL NOT NULL,
                 last_used_at REAL,
                 is_favorite INTEGER NOT NULL,
@@ -105,13 +113,16 @@ final class SQLiteClipStore: ClipStore {
             """,
             database: database
         )
+        try addColumnIfNeeded("rtf_data", definition: "BLOB", database: database)
+        try addColumnIfNeeded("html_data", definition: "BLOB", database: database)
         try execute("CREATE INDEX IF NOT EXISTS idx_clips_position ON clips(position)", database: database)
         try execute("CREATE INDEX IF NOT EXISTS idx_clips_created_at ON clips(created_at)", database: database)
     }
 
     private func readClips(from database: OpaquePointer) throws -> [ClipItem] {
         let sql = """
-            SELECT id, kind, title, preview, text, image_data, created_at, last_used_at, is_favorite, use_count
+            SELECT id, kind, title, preview, text, image_data, rtf_data, html_data,
+                   created_at, last_used_at, is_favorite, use_count
             FROM clips
             ORDER BY position ASC
             """
@@ -142,12 +153,14 @@ final class SQLiteClipStore: ClipStore {
 
             let text = sqlite3_column_text(statement, 4).map { String(cString: $0) }
             let imageData = blobData(from: statement, index: 5)
-            let createdAt = Date(timeIntervalSince1970: sqlite3_column_double(statement, 6))
-            let lastUsedAt = sqlite3_column_type(statement, 7) == SQLITE_NULL
+            let rtfData = blobData(from: statement, index: 6)
+            let htmlData = blobData(from: statement, index: 7)
+            let createdAt = Date(timeIntervalSince1970: sqlite3_column_double(statement, 8))
+            let lastUsedAt = sqlite3_column_type(statement, 9) == SQLITE_NULL
                 ? nil
-                : Date(timeIntervalSince1970: sqlite3_column_double(statement, 7))
-            let isFavorite = sqlite3_column_int(statement, 8) == 1
-            let useCount = Int(sqlite3_column_int(statement, 9))
+                : Date(timeIntervalSince1970: sqlite3_column_double(statement, 9))
+            let isFavorite = sqlite3_column_int(statement, 10) == 1
+            let useCount = Int(sqlite3_column_int(statement, 11))
 
             clips.append(
                 ClipItem(
@@ -157,6 +170,8 @@ final class SQLiteClipStore: ClipStore {
                     preview: preview,
                     text: text,
                     imageData: imageData,
+                    rtfData: rtfData,
+                    htmlData: htmlData,
                     createdAt: createdAt,
                     lastUsedAt: lastUsedAt,
                     isFavorite: isFavorite,
@@ -177,9 +192,10 @@ final class SQLiteClipStore: ClipStore {
     private func insert(_ clips: [ClipItem], into database: OpaquePointer) throws {
         let sql = """
             INSERT INTO clips (
-                id, position, kind, title, preview, text, image_data, created_at, last_used_at, is_favorite, use_count
+                id, position, kind, title, preview, text, image_data, rtf_data, html_data,
+                created_at, last_used_at, is_favorite, use_count
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """
 
         var statement: OpaquePointer?
@@ -204,20 +220,22 @@ final class SQLiteClipStore: ClipStore {
             try bind(clip.preview, to: statement, at: 5, database: database)
             try bindNullable(clip.text, to: statement, at: 6, database: database)
             try bindNullable(clip.imageData, to: statement, at: 7, database: database)
-            guard sqlite3_bind_double(statement, 8, clip.createdAt.timeIntervalSince1970) == SQLITE_OK else {
+            try bindNullable(clip.rtfData, to: statement, at: 8, database: database)
+            try bindNullable(clip.htmlData, to: statement, at: 9, database: database)
+            guard sqlite3_bind_double(statement, 10, clip.createdAt.timeIntervalSince1970) == SQLITE_OK else {
                 throw ClipStoreError.bindValue(errorMessage(database))
             }
 
             if let lastUsedAt = clip.lastUsedAt {
-                guard sqlite3_bind_double(statement, 9, lastUsedAt.timeIntervalSince1970) == SQLITE_OK else {
+                guard sqlite3_bind_double(statement, 11, lastUsedAt.timeIntervalSince1970) == SQLITE_OK else {
                     throw ClipStoreError.bindValue(errorMessage(database))
                 }
-            } else if sqlite3_bind_null(statement, 9) != SQLITE_OK {
+            } else if sqlite3_bind_null(statement, 11) != SQLITE_OK {
                 throw ClipStoreError.bindValue(errorMessage(database))
             }
 
-            guard sqlite3_bind_int(statement, 10, clip.isFavorite ? 1 : 0) == SQLITE_OK,
-                  sqlite3_bind_int(statement, 11, Int32(clip.useCount)) == SQLITE_OK else {
+            guard sqlite3_bind_int(statement, 12, clip.isFavorite ? 1 : 0) == SQLITE_OK,
+                  sqlite3_bind_int(statement, 13, Int32(clip.useCount)) == SQLITE_OK else {
                 throw ClipStoreError.bindValue(errorMessage(database))
             }
 
@@ -243,6 +261,49 @@ final class SQLiteClipStore: ClipStore {
         }
 
         return sqlite3_column_int(statement, 0) == 0
+    }
+
+    private func addColumnIfNeeded(
+        _ columnName: String,
+        definition: String,
+        database: OpaquePointer
+    ) throws {
+        guard try !columnNames(in: database).contains(columnName) else {
+            return
+        }
+
+        try execute(
+            "ALTER TABLE clips ADD COLUMN \(columnName) \(definition)",
+            database: database
+        )
+    }
+
+    private func columnNames(in database: OpaquePointer) throws -> Set<String> {
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(database, "PRAGMA table_info(clips)", -1, &statement, nil) == SQLITE_OK,
+              let statement else {
+            throw ClipStoreError.prepareStatement(errorMessage(database))
+        }
+
+        defer {
+            sqlite3_finalize(statement)
+        }
+
+        var names = Set<String>()
+        var stepResult = sqlite3_step(statement)
+
+        while stepResult == SQLITE_ROW {
+            if let name = sqlite3_column_text(statement, 1) {
+                names.insert(String(cString: name))
+            }
+            stepResult = sqlite3_step(statement)
+        }
+
+        guard stepResult == SQLITE_DONE else {
+            throw ClipStoreError.executeStatement(errorMessage(database))
+        }
+
+        return names
     }
 
     private func migrateLegacyJSONIfNeeded(_ database: OpaquePointer) throws -> [ClipItem]? {
